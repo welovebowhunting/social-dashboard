@@ -9,3 +9,11 @@ dist
 *.log
 .vercel
 next-env.d.ts
+
+# Data file (local server)
+data/
+
+# Env
+.env.local
+
+tsconfig.tsbuildinfo

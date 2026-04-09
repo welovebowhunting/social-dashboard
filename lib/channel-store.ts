@@ -1,7 +1,8 @@
 "use client";
 
-// Client-side store cho channels. Dữ liệu lưu trong localStorage của trình duyệt.
-// Mỗi user sẽ có dữ liệu riêng — không cần backend.
+// Client-side store cho channels. Giờ gọi qua API server (chạy trên máy bạn).
+// Base URL đọc từ NEXT_PUBLIC_API_URL. Nếu không set → dùng relative path
+// (chạy cùng domain — dev mode hoặc self-hosted).
 
 import { useCallback, useEffect, useState } from "react";
 import type { Platform } from "./types";
@@ -34,175 +35,119 @@ export interface UserChannel {
   createdAt: number;
 }
 
-const KEY = "socialhub.channels.v1";
+// Tìm base URL của API
+function apiBase(): string {
+  const env = process.env.NEXT_PUBLIC_API_URL;
+  if (env && env.trim()) return env.replace(/\/$/, "");
+  return ""; // relative path
+}
 
-// Khoảng tối thiểu giữa 2 snapshot để tránh nhiễu (6 giờ)
-const MIN_SNAPSHOT_GAP_MS = 6 * 60 * 60 * 1000;
+function apiKey(): string | null {
+  // Nếu NEXT_PUBLIC_API_KEY set → client sẽ gửi header x-api-key
+  return process.env.NEXT_PUBLIC_API_KEY ?? null;
+}
 
-function snapshotOf(c: {
-  followers: number;
-  posts: number;
-  views: number;
-  likes: number;
-  comments: number;
-  shares: number;
-}): HistorySnapshot {
-  return {
-    ts: Date.now(),
-    followers: Number(c.followers) || 0,
-    posts: Number(c.posts) || 0,
-    views: Number(c.views) || 0,
-    likes: Number(c.likes) || 0,
-    comments: Number(c.comments) || 0,
-    shares: Number(c.shares) || 0,
+async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((init.headers as Record<string, string>) ?? {}),
   };
-}
-
-function read(): UserChannel[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    // Migrate: đảm bảo record cũ có đủ field
-    return (parsed as Partial<UserChannel>[]).map((c) => {
-      const followers = Number(c.followers) || 0;
-      const posts = Number(c.posts) || 0;
-      const views = Number(c.views) || 0;
-      const likes = Number(c.likes) || 0;
-      const comments = Number(c.comments) || 0;
-      const shares = Number(c.shares) || 0;
-      const createdAt = Number(c.createdAt) || Date.now();
-      const existingHistory = Array.isArray(c.history)
-        ? (c.history as HistorySnapshot[]).map((h) => ({
-            ts: Number(h.ts) || createdAt,
-            followers: Number(h.followers) || 0,
-            posts: Number(h.posts) || 0,
-            views: Number(h.views) || 0,
-            likes: Number(h.likes) || 0,
-            comments: Number(h.comments) || 0,
-            shares: Number(h.shares) || 0,
-          }))
-        : [];
-      // Nếu chưa có history, seed bằng snapshot hiện tại ở thời điểm createdAt
-      const history =
-        existingHistory.length > 0
-          ? existingHistory
-          : [
-              {
-                ts: createdAt,
-                followers,
-                posts,
-                views,
-                likes,
-                comments,
-                shares,
-              },
-            ];
-      return {
-        id: String(c.id ?? ""),
-        platform: (c.platform ?? "facebook") as UserChannel["platform"],
-        name: c.name ?? "",
-        handle: c.handle ?? "",
-        niche: c.niche ?? "",
-        followers,
-        posts,
-        views,
-        likes,
-        comments,
-        shares,
-        avatar: typeof c.avatar === "string" ? c.avatar : undefined,
-        history,
-        createdAt,
-      };
-    });
-  } catch {
-    return [];
+  const key = apiKey();
+  if (key) headers["x-api-key"] = key;
+  const res = await fetch(`${apiBase()}${path}`, { ...init, headers });
+  const json = (await res.json().catch(() => ({}))) as {
+    data?: T;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(json.error ?? `HTTP ${res.status}`);
   }
-}
-
-function write(list: UserChannel[]) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(KEY, JSON.stringify(list));
-  // Thông báo cho các component khác
-  window.dispatchEvent(new CustomEvent("socialhub:channels-changed"));
+  return json.data as T;
 }
 
 export function useUserChannels() {
   const [channels, setChannels] = useState<UserChannel[]>([]);
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setChannels(read());
-    setReady(true);
-
-    const onChange = () => setChannels(read());
-    window.addEventListener("socialhub:channels-changed", onChange);
-    window.addEventListener("storage", onChange);
-    return () => {
-      window.removeEventListener("socialhub:channels-changed", onChange);
-      window.removeEventListener("storage", onChange);
-    };
+  const refresh = useCallback(async () => {
+    try {
+      const list = await apiFetch<UserChannel[]>("/api/channels");
+      setChannels(list);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setReady(true);
+    }
   }, []);
 
+  useEffect(() => {
+    refresh();
+    const onChange = () => refresh();
+    window.addEventListener("socialhub:channels-changed", onChange);
+    return () => {
+      window.removeEventListener("socialhub:channels-changed", onChange);
+    };
+  }, [refresh]);
+
   const addChannel = useCallback(
-    (c: Omit<UserChannel, "id" | "createdAt" | "history">) => {
-      const list = read();
-      const now = Date.now();
-      const next: UserChannel = {
-        ...c,
-        id: `ch_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        createdAt: now,
-        history: [snapshotOf(c)],
-      };
-      write([...list, next]);
-      return next;
+    async (c: Omit<UserChannel, "id" | "createdAt" | "history">) => {
+      const created = await apiFetch<UserChannel>("/api/channels", {
+        method: "POST",
+        body: JSON.stringify(c),
+      });
+      window.dispatchEvent(new CustomEvent("socialhub:channels-changed"));
+      return created;
     },
     []
   );
 
   const updateChannel = useCallback(
-    (
+    async (
       id: string,
       patch: Partial<Omit<UserChannel, "id" | "createdAt" | "history">>
     ) => {
-      const list = read();
-      write(
-        list.map((c) => {
-          if (c.id !== id) return c;
-          const merged = { ...c, ...patch };
-          // Chỉ push snapshot nếu cái gần nhất đã đủ xa (6h)
-          const last = c.history[c.history.length - 1];
-          const gap = last ? Date.now() - last.ts : Infinity;
-          let history = c.history;
-          if (gap >= MIN_SNAPSHOT_GAP_MS) {
-            history = [...c.history, snapshotOf(merged)];
-          } else {
-            // Cập nhật snapshot gần nhất để phản ánh giá trị mới
-            history = [
-              ...c.history.slice(0, -1),
-              { ...snapshotOf(merged), ts: last ? last.ts : Date.now() },
-            ];
-          }
-          return { ...merged, history };
-        })
-      );
+      await apiFetch<UserChannel>(`/api/channels/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(patch),
+      });
+      window.dispatchEvent(new CustomEvent("socialhub:channels-changed"));
     },
     []
   );
 
-  const removeChannel = useCallback((id: string) => {
-    const list = read();
-    write(list.filter((c) => c.id !== id));
+  const removeChannel = useCallback(async (id: string) => {
+    await apiFetch<{ id: string }>(`/api/channels/${id}`, {
+      method: "DELETE",
+    });
+    window.dispatchEvent(new CustomEvent("socialhub:channels-changed"));
   }, []);
 
-  const clearAll = useCallback(() => write([]), []);
+  const clearAll = useCallback(async () => {
+    // Replace với mảng rỗng
+    await apiFetch<UserChannel[]>("/api/channels", {
+      method: "POST",
+      body: JSON.stringify({ mode: "replace", data: [] }),
+    });
+    window.dispatchEvent(new CustomEvent("socialhub:channels-changed"));
+  }, []);
 
-  return { channels, ready, addChannel, updateChannel, removeChannel, clearAll };
+  return {
+    channels,
+    ready,
+    error,
+    addChannel,
+    updateChannel,
+    removeChannel,
+    clearAll,
+  };
 }
 
-// ============ DELTA HELPERS ============
+// ============ DELTA HELPERS (không đổi) ============
 
 export type MetricKey =
   | "followers"
@@ -225,7 +170,6 @@ export function getDelta30d(
   if (history.length < 2) return null;
   const now = Date.now();
   const cutoff = now - 30 * 24 * 60 * 60 * 1000;
-  // Tìm snapshot xa nhất nhưng còn trong 30 ngày (tức là snapshot cũ nhất trong cửa sổ)
   const inWindow = history.filter((h) => h.ts >= cutoff);
   const baselineSnap = inWindow.length > 0 ? inWindow[0] : history[0];
   const current = channel[metric];
