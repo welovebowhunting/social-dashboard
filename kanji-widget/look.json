@@ -1,0 +1,15 @@
+{
+  "level": 2,
+  "use": "personal",
+  "core": "one N5 kanji a day, large; Sino-Vietnamese reading; on and kun readings; meaning; memory tip; example word; next and back; mark learned with a count",
+  "asked": "",
+  "theme": false,
+  "build": "word",
+  "things": ["calligraphy practice square with cross guides", "red hanko seal stamp", "manuscript paper grid (genkouyoushi)", "flash card", "ink stone and brush", "stroke-order chart"],
+  "ideas": [
+    {"name": "Practice square", "body": "the kanji in a square with faint dashed cross guides, like writing paper; white ground, black ink, one vermilion accent", "holds": "square holds the kanji; vermilion label holds the Sino-Vietnamese reading; text column holds readings, meaning, tip", "detail": "no paper texture, no brush strokes", "own": false, "ground": "#FFFFFF #1B1B1F #D9452B #9A9AA0, dark #141416", "type": "default", "rows": "label in gray over value in ink", "fit": 5, "calm": false},
+    {"name": "Seal stamp", "body": "a vermilion square seal with the kanji in white, on a white card", "holds": "seal holds the kanji; beside it the reading and meaning", "detail": "no worn stamp edges", "own": true, "ground": "#FFFFFF #C8371F #1B1B1F, dark #151313", "type": "default", "rows": "plain lines", "fit": 4, "calm": false},
+    {"name": "Grid progress", "body": "deep indigo ground, kanji in white, a row of small squares for all N5 kanji filled when learned", "holds": "kanji top left, grid shows learned share", "detail": "no glow", "own": false, "ground": "#1F2A5C #FFFFFF #F2C14E, dark #141B3D", "type": "rounded", "rows": "white over light gray", "fit": 3, "calm": false},
+    {"name": "Plain card", "body": "white card, black kanji, gray text, blue accent for the reading", "holds": "kanji left, text right", "detail": "no ornament", "own": false, "ground": "#FFFFFF #1B1B1F #2F5FD0 #8A8A90, dark #161618", "type": "default", "rows": "gray label, ink value", "fit": 4, "calm": true}
+  ]
+}
